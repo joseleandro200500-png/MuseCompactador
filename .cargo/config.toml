@@ -1,0 +1,5 @@
+# CRT estatico: o .exe nao depende das DLLs do Visual C++ Redistributable.
+# target-cpu=x86-64-v2 (universal, 2009+): roda no PC de casa e no da
+# empresa (licao do Muse Office 0.1.0, compilado so para o Ryzen).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "target-cpu=x86-64-v2"]

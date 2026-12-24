@@ -1,0 +1,11 @@
+[workspace]
+members = ["crates/app", "crates/core"]
+resolver = "2"
+
+# Sem panic="abort": panic vira unwind e e convertido em erro
+# visivel + log, em vez de fechar o programa em silencio.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

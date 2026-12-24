@@ -1,0 +1,26 @@
+[package]
+name = "muse-compactador"
+version = "0.2.1"
+edition = "2021"
+description = "Muse Compactador - compactador de arquivos em Rust, estilo WinRAR"
+license = "MIT"
+
+[[bin]]
+name = "MuseCompactador"
+path = "src/main.rs"
+
+[dependencies]
+muse-compactador-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tao = "0.38.0"
+wry = "0.58.2"
+rfd = { version = "0.18", default-features = false }
+# Atualização automática via GitHub Releases (HTTPS).
+ureq = { version = "3.6.0", default-features = false, features = ["rustls", "gzip"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_UI_WindowsAndMessaging", "Win32_UI_Shell"] }
+
+[build-dependencies]
+embed-resource = "3"

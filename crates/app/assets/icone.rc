@@ -1,0 +1,25 @@
+1 ICON "icone.ico"
+
+1 VERSIONINFO
+FILEVERSION 0,2,1,0
+PRODUCTVERSION 0,2,1,0
+FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "041604b0"
+        BEGIN
+            VALUE "CompanyName", "Muse"
+            VALUE "FileDescription", "Muse Compactador - compactador de arquivos em Rust"
+            VALUE "FileVersion", "0.2.1"
+            VALUE "InternalName", "MuseCompactador"
+            VALUE "OriginalFilename", "MuseCompactador.exe"
+            VALUE "ProductName", "Muse Compactador"
+            VALUE "ProductVersion", "0.2.1"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x416, 1200
+    END
+END
