@@ -11,3 +11,8 @@ rustup target add x86_64-pc-windows-msvc
 cargo xwin build --release -p muse-compactador --target x86_64-pc-windows-msvc
 cp target/x86_64-pc-windows-msvc/release/MuseCompactador.exe ./MuseCompactador.exe
 echo "Pronto: ./MuseCompactador.exe"
+
+# Instalador completo (embute o MuseCompactador.exe recém-compilado).
+cargo xwin build --release -p muse-compactador-instalador --target x86_64-pc-windows-msvc
+cp target/x86_64-pc-windows-msvc/release/MuseCompactador-Instalador.exe ./MuseCompactador-Instalador.exe
+echo "Pronto: ./MuseCompactador-Instalador.exe"

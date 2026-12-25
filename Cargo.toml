@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/app", "crates/core"]
+members = ["crates/app", "crates/core", "crates/instalador"]
 resolver = "2"
 
 # Sem panic="abort": panic vira unwind e e convertido em erro

@@ -1713,6 +1713,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "muse-compactador-instalador"
+version = "0.2.1"
+dependencies = [
+ "embed-resource",
+ "muse-compactador-core",
+ "serde_json",
+ "tao",
+ "windows-sys 0.101.0",
+ "wry",
+]
+
+[[package]]
 name = "ndk"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

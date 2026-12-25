@@ -1,0 +1,22 @@
+[package]
+name = "muse-compactador-instalador"
+version = "0.2.1"
+edition = "2021"
+description = "Instalador do Muse Compactador para Windows"
+license = "MIT"
+
+[[bin]]
+name = "MuseCompactador-Instalador"
+path = "src/main.rs"
+
+[dependencies]
+muse-compactador-core = { path = "../core" }
+serde_json = "1"
+tao = "0.38.0"
+wry = "0.58.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_Registry"] }
+
+[build-dependencies]
+embed-resource = "3"
