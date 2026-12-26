@@ -19,7 +19,10 @@ pub const LIMITE_TOTAL_EXTRAIDO: u64 = 64 * 1024 * 1024 * 1024;
 pub const ERRO_SENHA_NECESSARIA: &str = "SENHA_NECESSARIA";
 pub const ERRO_SENHA_ERRADA: &str = "SENHA_ERRADA";
 
-pub type Progresso<'a> = &'a (dyn Fn(&str, u64, u64) + Sync);
+/// (item atual, bytes do item, tamanho do item, bytes totais,
+/// total geral) — alimenta o diálogo estilo WinRAR: barra do
+/// arquivo atual + barra "Processado".
+pub type Progresso<'a> = &'a (dyn Fn(&str, u64, u64, u64, u64) + Sync);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Formato {
@@ -279,6 +282,7 @@ struct Contexto<'a> {
     feitos: u64,
     resultado: ResultadoExtracao,
     contador_temp: u64,
+    tamanhos: std::collections::HashMap<String, u64>,
     /// Teste de integridade: lê tudo conferindo checksum, sem gravar.
     teste: bool,
 }
@@ -422,7 +426,9 @@ impl<'a> Contexto<'a> {
     ) -> Result<u64, String> {
         let mut buffer = vec![0u8; 4 * 1024 * 1024];
         let mut total: u64 = 0;
+        let item_total = self.tamanhos.get(interno).copied().unwrap_or(0);
         loop {
+            crate::aguardar_se_pausado(self.cancelar);
             if self.cancelado() {
                 self.resultado.cancelado = true;
                 return Err("cancelado pelo usuário".to_string());
@@ -444,7 +450,7 @@ impl<'a> Contexto<'a> {
                 .write_all(&buffer[..lidos])
                 .map_err(|e| format!("gravar {interno}: {e}"))?;
             self.feitos += lidos as u64;
-            (self.progresso)(interno, self.feitos, self.total);
+            (self.progresso)(interno, total, item_total, self.feitos, self.total);
         }
         Ok(total)
     }
@@ -458,6 +464,7 @@ impl<'a> Contexto<'a> {
         let mut buffer = vec![0u8; 4 * 1024 * 1024];
         let mut total: u64 = 0;
         loop {
+            crate::aguardar_se_pausado(self.cancelar);
             if self.cancelado() {
                 self.resultado.cancelado = true;
                 return Err("cancelado pelo usuário".to_string());
@@ -837,6 +844,11 @@ pub fn extrair(
             ..Default::default()
         },
         contador_temp: 0,
+        tamanhos: info
+            .entradas
+            .iter()
+            .map(|e| (e.caminho.clone(), e.tamanho))
+            .collect(),
         teste: false,
     };
     despachar(caminho, senha, &info, &mut ctx)?;
@@ -899,6 +911,7 @@ fn extrair_zip(caminho: &Path, senha: Option<&str>, ctx: &mut Contexto) -> Resul
     struct TrabalhoZip {
         indice: usize,
         nome: String,
+        tamanho: u64,
         criptografado: bool,
         modificado: Option<i64>,
         destino: Option<PathBuf>,
@@ -908,7 +921,7 @@ fn extrair_zip(caminho: &Path, senha: Option<&str>, ctx: &mut Contexto) -> Resul
     let mut trabalhos: Vec<TrabalhoZip> = Vec::new();
     let mut planejados: HashSet<PathBuf> = HashSet::new();
     for indice in 0..zip.len() {
-        let (nome, pasta, link, criptografado, modificado) = {
+        let (nome, pasta, link, criptografado, modificado, tamanho) = {
             let entrada = zip.by_index_raw(indice).map_err(|e| e.to_string())?;
             let nome = entrada
                 .name()
@@ -930,6 +943,7 @@ fn extrair_zip(caminho: &Path, senha: Option<&str>, ctx: &mut Contexto) -> Resul
                 entrada.is_symlink(),
                 entrada.encrypted(),
                 modificado,
+                entrada.size(),
             )
         };
         if !ctx.quer(&nome) {
@@ -955,6 +969,7 @@ fn extrair_zip(caminho: &Path, senha: Option<&str>, ctx: &mut Contexto) -> Resul
             trabalhos.push(TrabalhoZip {
                 indice,
                 nome,
+                tamanho,
                 criptografado,
                 modificado,
                 destino: None,
@@ -982,6 +997,7 @@ fn extrair_zip(caminho: &Path, senha: Option<&str>, ctx: &mut Contexto) -> Resul
                 trabalhos.push(TrabalhoZip {
                     indice,
                     nome,
+                    tamanho,
                     criptografado,
                     modificado,
                     destino: Some(destino),
@@ -1056,6 +1072,7 @@ fn extrair_zip(caminho: &Path, senha: Option<&str>, ctx: &mut Contexto) -> Resul
                         let mut buffer = vec![0u8; 4 * 1024 * 1024];
                         let mut lido_total = 0u64;
                         loop {
+                            crate::aguardar_se_pausado(cancelar);
                             if cancelar.load(Ordering::Relaxed) {
                                 return Err("cancelado pelo usuário".to_string());
                             }
@@ -1079,7 +1096,7 @@ fn extrair_zip(caminho: &Path, senha: Option<&str>, ctx: &mut Contexto) -> Resul
                                 ));
                             }
                             let agora = feitos.fetch_add(n as u64, Ordering::Relaxed) + n as u64;
-                            (progresso)(nome, agora, total);
+                            (progresso)(nome, lido_total, trabalho.tamanho, agora, total);
                         }
                         if let Some(mut saida) = saida {
                             saida.flush().map_err(|e| format!("gravar {nome}: {e}"))?;
@@ -1257,6 +1274,7 @@ fn extrair_rar_membros(
     struct TrabalhoRar {
         indice: usize,
         nome: String,
+        tamanho: u64,
         modificado: Option<i64>,
         destino: Option<PathBuf>,
         temporario: Option<PathBuf>,
@@ -1287,6 +1305,7 @@ fn extrair_rar_membros(
             trabalhos.push(TrabalhoRar {
                 indice,
                 nome,
+                tamanho: membro.meta.unpacked_size,
                 modificado,
                 destino: None,
                 temporario: None,
@@ -1313,6 +1332,7 @@ fn extrair_rar_membros(
                 trabalhos.push(TrabalhoRar {
                     indice,
                     nome,
+                    tamanho: membro.meta.unpacked_size,
                     modificado,
                     destino: Some(destino),
                     temporario: Some(temporario),
@@ -1365,6 +1385,7 @@ fn extrair_rar_membros(
                         let mut buffer = vec![0u8; 4 * 1024 * 1024];
                         let mut lido_total = 0u64;
                         loop {
+                            crate::aguardar_se_pausado(cancelar);
                             if cancelar.load(Ordering::Relaxed) {
                                 return Err("cancelado pelo usuário".to_string());
                             }
@@ -1388,7 +1409,7 @@ fn extrair_rar_membros(
                                 ));
                             }
                             let agora = feitos.fetch_add(n as u64, Ordering::Relaxed) + n as u64;
-                            (progresso)(nome, agora, total);
+                            (progresso)(nome, lido_total, trabalho.tamanho, agora, total);
                         }
                         if let Some(mut saida) = saida {
                             saida.flush().map_err(|e| format!("gravar {nome}: {e}"))?;
@@ -1589,7 +1610,7 @@ fn extrair_rar_fluxo(
             }
             return Ok(Box::new(io::sink()) as Box<dyn Write>);
         }
-        (ctx.progresso)(&nome, estado_abrir.borrow().feitos, ctx.total);
+        (ctx.progresso)(&nome, 0, 0, estado_abrir.borrow().feitos, ctx.total);
         if ctx.teste {
             return Ok(sink(&estado_abrir));
         }
@@ -1661,7 +1682,7 @@ fn extrair_rar_fluxo(
     if let Ok(erros) = erros_membros.into_inner() {
         ctx.resultado.erros.extend(erros);
     }
-    (ctx.progresso)("", ctx.feitos, ctx.total);
+    (ctx.progresso)("", 0, 0, ctx.feitos, ctx.total);
     match resultado {
         Ok(()) => Ok(()),
         Err(erro) => {
@@ -1794,6 +1815,11 @@ pub fn testar(
         feitos: 0,
         resultado: ResultadoExtracao::default(),
         contador_temp: 0,
+        tamanhos: info
+            .entradas
+            .iter()
+            .map(|e| (e.caminho.clone(), e.tamanho))
+            .collect(),
         teste: true,
     };
     despachar(caminho, senha, &info, &mut ctx)?;
@@ -1822,7 +1848,7 @@ pub fn extrair_um(
         pai,
         Some(vec![item.to_string()]),
         Politica::Substituir,
-        &|_, _, _| {},
+        &|_, _, _, _, _| {},
         cancelar,
     )?;
     if resultado.cancelado {
@@ -2246,6 +2272,7 @@ fn extrair_iso(caminho: &Path, ctx: &mut Contexto) -> Result<(), String> {
                         let mut restante = tamanho;
                         let mut posicao = inicio;
                         while restante > 0 {
+                            crate::aguardar_se_pausado(cancelar);
                             if cancelar.load(Ordering::Relaxed) {
                                 return Err("cancelado pelo usuário".to_string());
                             }
@@ -2267,7 +2294,7 @@ fn extrair_iso(caminho: &Path, ctx: &mut Contexto) -> Result<(), String> {
                             restante -= lidos as u64;
                             let agora =
                                 feitos.fetch_add(lidos as u64, Ordering::Relaxed) + lidos as u64;
-                            (progresso)(nome, agora, total);
+                            (progresso)(nome, posicao, trabalho.item.tamanho, agora, total);
                         }
                         Ok(tamanho)
                     }
@@ -2283,6 +2310,7 @@ fn extrair_iso(caminho: &Path, ctx: &mut Contexto) -> Result<(), String> {
                         };
                         let mut total_lido = 0u64;
                         loop {
+                            crate::aguardar_se_pausado(cancelar);
                             if cancelar.load(Ordering::Relaxed) {
                                 return Err("cancelado pelo usuário".to_string());
                             }
@@ -2299,7 +2327,7 @@ fn extrair_iso(caminho: &Path, ctx: &mut Contexto) -> Result<(), String> {
                             }
                             total_lido += n as u64;
                             let agora = feitos.fetch_add(n as u64, Ordering::Relaxed) + n as u64;
-                            (progresso)(nome, agora, total);
+                            (progresso)(nome, total_lido, trabalho.item.tamanho, agora, total);
                         }
                         Ok(total_lido)
                     }

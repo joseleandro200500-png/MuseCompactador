@@ -1,6 +1,6 @@
 [package]
 name = "muse-compactador"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 description = "Muse Compactador - compactador de arquivos em Rust, estilo WinRAR"
 license = "MIT"

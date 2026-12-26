@@ -1681,7 +1681,7 @@ dependencies = [
 
 [[package]]
 name = "muse-compactador"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "embed-resource",
  "muse-compactador-core",
@@ -1696,7 +1696,7 @@ dependencies = [
 
 [[package]]
 name = "muse-compactador-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "flate2",
  "libmkiso",
@@ -1714,7 +1714,7 @@ dependencies = [
 
 [[package]]
 name = "muse-compactador-instalador"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "embed-resource",
  "muse-compactador-core",

@@ -197,31 +197,48 @@ pub const HTML: &str = r##"<!DOCTYPE html>
   .info-linha b { text-align: right; word-break: break-all; }
   .sobre-texto { font-size: 13.5px; line-height: 1.6; color: #334155; }
   .sobre-texto p { margin-bottom: 10px; }
-  /* ---------- progresso (modal, como na 0.1.0) ---------- */
+  /* ---------- progresso (diálogo estilo WinRAR) ---------- */
   #progresso-fundo {
     display: none; position: fixed; inset: 0; z-index: 95;
     background: rgba(15,23,42,.45); align-items: center; justify-content: center;
   }
   #progresso-fundo.aberto { display: flex; }
   .progresso-caixa {
-    background: var(--painel); border-radius: 14px; padding: 22px 24px;
-    width: min(460px, 90vw); box-shadow: 0 24px 60px rgba(15,23,42,.35);
+    background: #f0f0f0; color: #111; border: 1px solid #a0a0a0;
+    border-radius: 6px; width: min(520px, 94vw);
+    box-shadow: 0 18px 50px rgba(15,23,42,.45); overflow: hidden;
+    font-size: 13px;
   }
-  .progresso-caixa h3 { margin: 0 0 6px; font-size: 16px; }
-  #prog-item {
-    color: var(--suave); font-size: 13px; white-space: nowrap;
-    overflow: hidden; text-overflow: ellipsis; margin-bottom: 14px; min-height: 17px;
+  .prog-barra-titulo {
+    background: #fff; padding: 8px 12px; font-weight: 600;
+    border-bottom: 1px solid #d4d4d4; display: flex; gap: 8px; align-items: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  #prog-trilho { height: 12px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
-  #prog-barra {
-    height: 100%; width: 0%; border-radius: 999px;
-    background: linear-gradient(90deg, #2563eb, #38bdf8);
-    transition: width .15s linear;
+  .prog-corpo { padding: 14px 16px 12px; }
+  .prog-linha { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  #prog-item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prog-pct { font-variant-numeric: tabular-nums; }
+  .prog-trilho {
+    height: 16px; background: #e6e6e6; border: 1px solid #bcbcbc;
+    margin: 6px 0 12px; overflow: hidden;
   }
-  .progresso-rodape {
-    display: flex; align-items: center; justify-content: space-between; margin-top: 14px;
+  .prog-barra { height: 100%; width: 0%; background: #06b025; transition: width .15s linear; }
+  .prog-tempos { margin: 4px 0 12px; }
+  .prog-tempos .prog-linha { padding: 2px 0; }
+  .prog-tempo { font-variant-numeric: tabular-nums; }
+  .prog-botoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+  .prog-botoes-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .prog-botao {
+    background: #fdfdfd; border: 1px solid #adadad; border-radius: 3px;
+    padding: 6px 10px; font-size: 13px; color: #111; cursor: pointer;
   }
-  #prog-pct { font-weight: 700; color: var(--azul); font-variant-numeric: tabular-nums; }
+  .prog-botao:hover { background: #e5f1fb; border-color: #0078d7; }
+  #prog-metodo-menu {
+    display: none; border: 1px solid #adadad; background: #fff;
+    margin-top: 8px; padding: 8px 10px;
+  }
+  #prog-metodo-menu.aberto { display: block; }
+  #prog-metodo-menu label { display: block; padding: 3px 0; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -389,12 +406,36 @@ pub const HTML: &str = r##"<!DOCTYPE html>
 
   <div id="progresso-fundo">
     <div class="progresso-caixa">
-      <h3 id="prog-titulo">Trabalhando…</h3>
-      <div id="prog-item"></div>
-      <div id="prog-trilho"><div id="prog-barra"></div></div>
-      <div class="progresso-rodape">
-        <span id="prog-pct"></span>
-        <button class="botao" onclick="enviar({cmd:'cancelar'})">Cancelar</button>
+      <div class="prog-barra-titulo"><span id="prog-titulo">Trabalhando…</span></div>
+      <div class="prog-corpo">
+        <div class="prog-linha">
+          <span id="prog-item"></span><span class="prog-pct" id="prog-item-pct"></span>
+        </div>
+        <div class="prog-trilho"><div class="prog-barra" id="prog-item-barra"></div></div>
+        <div class="prog-tempos">
+          <div class="prog-linha"><span>Tempo decorrido</span><span class="prog-tempo" id="prog-decorrido">00:00:00</span></div>
+          <div class="prog-linha"><span>Tempo estimado</span><span class="prog-tempo" id="prog-estimado">--:--:--</span></div>
+          <div class="prog-linha"><span>Velocidade</span><span class="prog-tempo" id="prog-velocidade"></span></div>
+        </div>
+        <div class="prog-linha">
+          <span>Processado</span><span class="prog-pct" id="prog-pct"></span>
+        </div>
+        <div class="prog-trilho"><div class="prog-barra" id="prog-barra"></div></div>
+        <div class="prog-botoes">
+          <button class="prog-botao" onclick="enviar({cmd:'segundo_plano'})">Segundo Plano</button>
+          <button class="prog-botao" id="prog-pausa" onclick="enviar({cmd:'pausar'})">Pausa</button>
+        </div>
+        <div class="prog-botoes-3">
+          <button class="prog-botao" onclick="enviar({cmd:'cancelar'})">Cancelar</button>
+          <button class="prog-botao" onclick="document.getElementById('prog-metodo-menu').classList.toggle('aberto')">Método…</button>
+          <button class="prog-botao" onclick="abrirSobre()">Ajuda</button>
+        </div>
+        <div id="prog-metodo-menu">
+          <div style="margin-bottom:4px">Método de atualização — se o arquivo já existir:</div>
+          <label><input type="radio" name="metodo" value="substituir" onchange="enviar({cmd:'metodo',politica:this.value})"> Substituir</label>
+          <label><input type="radio" name="metodo" value="renomear" onchange="enviar({cmd:'metodo',politica:this.value})"> Renomear automaticamente</label>
+          <label><input type="radio" name="metodo" value="pular" onchange="enviar({cmd:'metodo',politica:this.value})"> Pular</label>
+        </div>
       </div>
     </div>
   </div>
@@ -460,33 +501,57 @@ function tamanhoTexto(bytes) {
   if (bytes >= 1024) return (bytes / 1024).toFixed(1).replace(".", ",") + " KB";
   return bytes + " B";
 }
+function tempoTexto(segundos) {
+  segundos = Math.max(0, Math.round(segundos));
+  const h = Math.floor(segundos / 3600);
+  const m = Math.floor((segundos % 3600) / 60);
+  const s = segundos % 60;
+  const dois = n => String(n).padStart(2, "0");
+  return dois(h) + ":" + dois(m) + ":" + dois(s);
+}
 window.__progresso = function(p) {
   const fundo = document.getElementById("progresso-fundo");
   if (!p.ativo) { fundo.classList.remove("aberto"); progInicio = null; return; }
   fundo.classList.add("aberto");
   document.getElementById("prog-titulo").textContent = p.titulo || "Trabalhando…";
-  document.getElementById("prog-item").textContent = p.item || "";
-  const barra = document.getElementById("prog-barra");
+  if (p.item) document.getElementById("prog-item").textContent = p.item;
+  document.getElementById("prog-pausa").textContent = p.pausado ? "Continuar" : "Pausa";
   if (!progInicio || p.feitos < progInicio.feitos) {
-    progInicio = { tempo: performance.now(), feitos: p.feitos };
+    progInicio = { tempo: performance.now(), feitos: p.feitos, pausadoMs: 0, pausaDesde: null };
   }
+  const agora = performance.now();
+  if (p.pausado && !progInicio.pausaDesde) progInicio.pausaDesde = agora;
+  if (!p.pausado && progInicio.pausaDesde) {
+    progInicio.pausadoMs += agora - progInicio.pausaDesde;
+    progInicio.pausaDesde = null;
+  }
+  const decorrido = (agora - progInicio.tempo - progInicio.pausadoMs -
+    (progInicio.pausaDesde ? agora - progInicio.pausaDesde : 0)) / 1000;
+  document.getElementById("prog-decorrido").textContent = tempoTexto(decorrido);
+  // Barra do arquivo atual.
+  if (p.item_total > 0) {
+    const pctItem = Math.min(100, Math.floor(p.item_feitos * 100 / p.item_total));
+    document.getElementById("prog-item-barra").style.width = pctItem + "%";
+    document.getElementById("prog-item-pct").textContent = pctItem + "%";
+  } else {
+    document.getElementById("prog-item-barra").style.width = "0%";
+    document.getElementById("prog-item-pct").textContent = "";
+  }
+  // Barra geral "Processado" + estimado + velocidade.
   if (p.total > 0) {
     const pct = Math.min(100, Math.floor(p.feitos * 100 / p.total));
-    barra.style.width = pct + "%";
-    let texto = pct + "% · " + tamanhoTexto(p.feitos) + " de " + tamanhoTexto(p.total);
-    const segundos = (performance.now() - progInicio.tempo) / 1000;
+    document.getElementById("prog-barra").style.width = pct + "%";
+    document.getElementById("prog-pct").textContent = pct + "%";
     const avancou = p.feitos - progInicio.feitos;
-    if (segundos >= 2 && avancou > 0 && p.feitos < p.total) {
-      const velocidade = avancou / segundos;
-      const faltam = Math.round((p.total - p.feitos) / velocidade);
-      texto += " · " + tamanhoTexto(Math.round(velocidade)) + "/s";
-      texto += faltam >= 90
-        ? " · faltam ~" + Math.round(faltam / 60) + " min"
-        : " · faltam ~" + faltam + " s";
+    if (decorrido >= 1 && avancou > 0 && p.feitos < p.total && !p.pausado) {
+      const velocidade = avancou / decorrido;
+      document.getElementById("prog-estimado").textContent =
+        tempoTexto((p.total - p.feitos) / velocidade);
+      document.getElementById("prog-velocidade").textContent =
+        tamanhoTexto(Math.round(velocidade)) + "/s";
     }
-    document.getElementById("prog-pct").textContent = texto;
   } else {
-    barra.style.width = "35%";
+    document.getElementById("prog-barra").style.width = "0%";
     document.getElementById("prog-pct").textContent = "";
   }
 };

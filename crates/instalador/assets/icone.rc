@@ -11,11 +11,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Muse"
             VALUE "FileDescription", "Muse Compactador - Instalador - compactador de arquivos em Rust"
-            VALUE "FileVersion", "0.2.1"
+            VALUE "FileVersion", "0.2.2"
             VALUE "InternalName", "MuseCompactador"
             VALUE "OriginalFilename", "MuseCompactador-Instalador.exe"
             VALUE "ProductName", "Muse Compactador - Instalador"
-            VALUE "ProductVersion", "0.2.1"
+            VALUE "ProductVersion", "0.2.2"
         END
     END
     BLOCK "VarFileInfo"

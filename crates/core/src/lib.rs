@@ -13,6 +13,27 @@ pub mod criar;
 pub mod registro;
 
 use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Pausa da operação atual (botão Pausa do diálogo de progresso,
+/// igual ao WinRAR). Uma operação por vez, então um flag global
+/// basta; os laços de cópia esperam aqui enquanto estiver pausado.
+static PAUSADO: AtomicBool = AtomicBool::new(false);
+
+pub fn definir_pausa(pausado: bool) {
+    PAUSADO.store(pausado, Ordering::Relaxed);
+}
+
+pub fn pausado() -> bool {
+    PAUSADO.load(Ordering::Relaxed)
+}
+
+/// Espera enquanto pausado; acorda na hora se cancelar.
+pub fn aguardar_se_pausado(cancelar: &AtomicBool) {
+    while PAUSADO.load(Ordering::Relaxed) && !cancelar.load(Ordering::Relaxed) {
+        std::thread::sleep(std::time::Duration::from_millis(80));
+    }
+}
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};

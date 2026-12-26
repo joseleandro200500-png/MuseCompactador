@@ -175,6 +175,8 @@ pub fn resumo_itens(itens: &[PathBuf]) -> (usize, u64) {
 struct LeitorProgresso<'a, R: Read> {
     interno: R,
     nome: String,
+    item_feitos: u64,
+    item_total: u64,
     feitos: &'a mut u64,
     total: u64,
     progresso: Progresso<'a>,
@@ -183,12 +185,14 @@ struct LeitorProgresso<'a, R: Read> {
 
 impl<R: Read> Read for LeitorProgresso<'_, R> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        crate::aguardar_se_pausado(self.cancelar);
         if self.cancelar.load(Ordering::Relaxed) {
             return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelado"));
         }
         let lidos = self.interno.read(buffer)?;
         *self.feitos += lidos as u64;
-        (self.progresso)(&self.nome, *self.feitos, self.total);
+        self.item_feitos += lidos as u64;
+        (self.progresso)(&self.nome, self.item_feitos, self.item_total, *self.feitos, self.total);
         Ok(lidos)
     }
 }
@@ -358,7 +362,7 @@ fn criar_zip(
                 .map_err(|e| format!("adicionar pasta {}: {e}", item.nome_interno))?;
             continue;
         }
-        (progresso)(&item.nome_interno, feitos, total);
+        (progresso)(&item.nome_interno, 0, item.tamanho, feitos, total);
         let opcoes_arquivo = match &opcoes.senha {
             Some(senha) => opcoes_arquivo.with_aes_encryption(zip::AesMode::Aes256, senha),
             None => opcoes_arquivo,
@@ -370,6 +374,8 @@ fn criar_zip(
         let mut leitor = LeitorProgresso {
             interno: origem,
             nome: item.nome_interno.clone(),
+            item_feitos: 0,
+            item_total: item.tamanho,
             feitos: &mut feitos,
             total,
             progresso,
@@ -420,12 +426,14 @@ fn criar_7z(
                 .map_err(|e| format!("adicionar pasta {}: {e}", item.nome_interno))?;
             continue;
         }
-        (progresso)(&item.nome_interno, feitos, total);
+        (progresso)(&item.nome_interno, 0, item.tamanho, feitos, total);
         let origem = File::open(&item.origem)
             .map_err(|e| format!("abrir {}: {e}", item.origem.display()))?;
         let leitor = LeitorProgresso {
             interno: origem,
             nome: item.nome_interno.clone(),
+            item_feitos: 0,
+            item_total: item.tamanho,
             feitos: &mut feitos,
             total,
             progresso,
@@ -472,7 +480,7 @@ fn criar_tar_gz(
                 .map_err(|e| format!("adicionar pasta {}: {e}", item.nome_interno))?;
             continue;
         }
-        (progresso)(&item.nome_interno, feitos, total);
+        (progresso)(&item.nome_interno, 0, item.tamanho, feitos, total);
         cabecalho.set_entry_type(tar::EntryType::Regular);
         cabecalho.set_size(item.tamanho);
         cabecalho.set_mode(0o644);
@@ -482,6 +490,8 @@ fn criar_tar_gz(
         let mut leitor = LeitorProgresso {
             interno: origem,
             nome: item.nome_interno.clone(),
+            item_feitos: 0,
+            item_total: item.tamanho,
             feitos: &mut feitos,
             total,
             progresso,
@@ -546,7 +556,7 @@ pub fn dividir(
                 .map_err(|e| format!("gravar {}: {e}", parte.display()))?;
             restante -= lidos as u64;
             feitos += lidos as u64;
-            (progresso)(&parte.display().to_string(), feitos, total);
+            (progresso)(&parte.display().to_string(), 0, 0, feitos, total);
         }
         saida.flush().map_err(|e| e.to_string())?;
         partes.push(parte);
@@ -611,6 +621,8 @@ pub fn juntar(
             let mut leitor = LeitorProgresso {
                 interno: &mut origem,
                 nome: parte.display().to_string(),
+                item_feitos: 0,
+                item_total: 0,
                 feitos: &mut feitos,
                 total,
                 progresso,
@@ -655,7 +667,7 @@ impl rars::WriteProgress for ProgressoRar<'_> {
                 if let Ok(mut atual) = self.atual.lock() {
                     *atual = nome.clone();
                 }
-                (self.progresso)(&nome, 0, self.total);
+                (self.progresso)(&nome, 0, 0, 0, self.total);
             }
             rars::WriteProgressEvent::Advanced {
                 operation: rars::WriteOperation::Compression,
@@ -667,7 +679,7 @@ impl rars::WriteProgress for ProgressoRar<'_> {
                     .lock()
                     .map(|atual| atual.clone())
                     .unwrap_or_default();
-                (self.progresso)(&nome, completed_bytes.min(self.total), self.total);
+                (self.progresso)(&nome, 0, 0, completed_bytes.min(self.total), self.total);
             }
             _ => {}
         }
@@ -737,7 +749,7 @@ fn criar_rar(
     builder
         .write_to_path(destino, Some(&progresso_rar))
         .map_err(|e| format!("criar o RAR: {e}"))?;
-    (progresso)("", total, total);
+    (progresso)("", 0, 0, total, total);
     Ok(())
 }
 
@@ -773,6 +785,6 @@ fn criar_rar_volumes(
             Some(&progresso_rar),
         )
         .map_err(|e| format!("criar os volumes RAR: {e}"))?;
-    (progresso)("", total, total);
+    (progresso)("", 0, 0, total, total);
     Ok(partes)
 }

@@ -61,7 +61,7 @@ fn ida_e_volta(formato: FormatoCriacao, senha: Option<&str>, nivel: u32) {
         comentario: Some("teste do Muse Compactador".to_string()),
         dividir_mb: None,
     };
-    let resultado = criar(&destino_arquivo, &origem, &opcoes, &|_, _, _| {}, &cancelar)
+    let resultado = criar(&destino_arquivo, &origem, &opcoes, &|_, _, _, _, _| {}, &cancelar)
         .unwrap_or_else(|e| panic!("criar {nome}: {e}"));
     assert_eq!(resultado.arquivos, 3);
     assert!(resultado.tamanho > 0);
@@ -78,7 +78,7 @@ fn ida_e_volta(formato: FormatoCriacao, senha: Option<&str>, nivel: u32) {
     assert!(info.entradas.iter().any(|e| e.caminho == "documentos/notas/dados.bin"));
 
     // Testar integridade.
-    let teste = testar(&destino_arquivo, senha, &|_, _, _| {}, &cancelar).unwrap();
+    let teste = testar(&destino_arquivo, senha, &|_, _, _, _, _| {}, &cancelar).unwrap();
     assert_eq!(teste.ok, 3, "testar {nome}: {:?}", teste.erros);
     assert!(teste.erros.is_empty());
 
@@ -90,7 +90,7 @@ fn ida_e_volta(formato: FormatoCriacao, senha: Option<&str>, nivel: u32) {
         &saida,
         None,
         Politica::Substituir,
-        &|_, _, _| {},
+        &|_, _, _, _, _| {},
         &cancelar,
     )
     .unwrap();
@@ -106,7 +106,7 @@ fn ida_e_volta(formato: FormatoCriacao, senha: Option<&str>, nivel: u32) {
         &saida_parcial,
         Some(vec!["documentos/notas".to_string()]),
         Politica::Substituir,
-        &|_, _, _| {},
+        &|_, _, _, _, _| {},
         &cancelar,
     )
     .unwrap();
@@ -145,7 +145,7 @@ fn zip_com_senha_aes() {
             comentario: None,
             dividir_mb: None,
         },
-        &|_, _, _| {},
+        &|_, _, _, _, _| {},
         &cancelar,
     )
     .unwrap();
@@ -155,7 +155,7 @@ fn zip_com_senha_aes() {
         &raiz.join("s1"),
         None,
         Politica::Substituir,
-        &|_, _, _| {},
+        &|_, _, _, _, _| {},
         &cancelar,
     )
     .unwrap_err();
@@ -166,7 +166,7 @@ fn zip_com_senha_aes() {
         &raiz.join("s2"),
         None,
         Politica::Substituir,
-        &|_, _, _| {},
+        &|_, _, _, _, _| {},
         &cancelar,
     )
     .unwrap_err();
@@ -211,19 +211,19 @@ fn politicas_de_sobrescrita() {
             comentario: None,
             dividir_mb: None,
         },
-        &|_, _, _| {},
+        &|_, _, _, _, _| {},
         &cancelar,
     )
     .unwrap();
     let saida = raiz.join("extraido");
-    extrair(&arquivo, None, &saida, None, Politica::Substituir, &|_, _, _| {}, &cancelar).unwrap();
+    extrair(&arquivo, None, &saida, None, Politica::Substituir, &|_, _, _, _, _| {}, &cancelar).unwrap();
     // Renomear: segunda extração cria "leia-me (1).txt".
-    let r = extrair(&arquivo, None, &saida, None, Politica::Renomear, &|_, _, _| {}, &cancelar)
+    let r = extrair(&arquivo, None, &saida, None, Politica::Renomear, &|_, _, _, _, _| {}, &cancelar)
         .unwrap();
     assert_eq!(r.extraidos, 3);
     assert!(saida.join("leia-me (1).txt").exists());
     // Pular: nada é extraído, tudo pulado.
-    let r = extrair(&arquivo, None, &saida, None, Politica::Pular, &|_, _, _| {}, &cancelar)
+    let r = extrair(&arquivo, None, &saida, None, Politica::Pular, &|_, _, _, _, _| {}, &cancelar)
         .unwrap();
     assert_eq!(r.extraidos, 0);
     assert_eq!(r.pulados, 3);
@@ -248,7 +248,7 @@ fn zip_slip_e_recusado() {
     }
     let cancelar = AtomicBool::new(false);
     let saida = raiz.join("extraido");
-    let r = extrair(&arquivo, None, &saida, None, Politica::Substituir, &|_, _, _| {}, &cancelar)
+    let r = extrair(&arquivo, None, &saida, None, Politica::Substituir, &|_, _, _, _, _| {}, &cancelar)
         .unwrap();
     assert_eq!(r.extraidos, 1);
     assert_eq!(r.erros.len(), 1);
@@ -282,13 +282,13 @@ fn dividir_e_juntar() {
             comentario: None,
             dividir_mb: Some(1),
         },
-        &|_, _, _| {},
+        &|_, _, _, _, _| {},
         &cancelar,
     )
     .unwrap();
     assert!(resultado.partes.len() >= 3, "partes: {:?}", resultado.partes);
     assert!(!arquivo.exists(), "original some depois de dividir");
-    let remontado = juntar(&resultado.partes[0], &|_, _, _| {}, &cancelar).unwrap();
+    let remontado = juntar(&resultado.partes[0], &|_, _, _, _, _| {}, &cancelar).unwrap();
     assert_eq!(remontado, arquivo);
     let info = listar(&remontado, None).unwrap();
     assert_eq!(info.total_arquivos(), 4);
@@ -329,7 +329,7 @@ fn progresso_e_reportado_durante_a_operacao() {
             comentario: None,
             dividir_mb: None,
         },
-        &|item, feitos, total| {
+        &|item, _item_feitos, _item_total, feitos, total| {
             registros_criar
                 .lock()
                 .unwrap()
@@ -351,7 +351,7 @@ fn progresso_e_reportado_durante_a_operacao() {
         &raiz.join("saida"),
         None,
         Politica::Substituir,
-        &|item, feitos, total| {
+        &|item, _item_feitos, _item_total, feitos, total| {
             registros_extrair
                 .lock()
                 .unwrap()
@@ -409,7 +409,7 @@ fn iso9660_e_udf_abrem_e_extraem() {
             &destino,
             None,
             Politica::Substituir,
-            &|_, _, _| {},
+            &|_, _, _, _, _| {},
             &cancelar,
         )
         .unwrap();
@@ -434,7 +434,7 @@ fn iso9660_e_udf_abrem_e_extraem() {
             });
         assert_eq!(extraido, grande, "{nome}");
 
-        let teste = testar(&imagem, None, &|_, _, _| {}, &cancelar).unwrap();
+        let teste = testar(&imagem, None, &|_, _, _, _, _| {}, &cancelar).unwrap();
         assert!(teste.erros.is_empty(), "{nome}: {:?}", teste.erros);
         assert_eq!(teste.ok, 2, "{nome}");
     }
@@ -464,7 +464,7 @@ fn rar_cria_abre_extrai_com_e_sem_senha() {
             comentario: Some("comentário do Leandro".to_string()),
             dividir_mb: None,
         },
-        &|_, _, _| {},
+        &|_, _, _, _, _| {},
         &cancelar,
     )
     .unwrap();
@@ -481,7 +481,7 @@ fn rar_cria_abre_extrai_com_e_sem_senha() {
         &destino,
         None,
         Politica::Substituir,
-        &|_, _, _| {},
+        &|_, _, _, _, _| {},
         &cancelar,
     )
     .unwrap();
@@ -491,7 +491,7 @@ fn rar_cria_abre_extrai_com_e_sem_senha() {
         std::fs::read(destino.join("origem").join("sub").join("b.bin")).unwrap(),
         grande
     );
-    let teste = testar(&arquivo, None, &|_, _, _| {}, &cancelar).unwrap();
+    let teste = testar(&arquivo, None, &|_, _, _, _, _| {}, &cancelar).unwrap();
     assert_eq!(teste.ok, 2);
     assert!(teste.erros.is_empty(), "{:?}", teste.erros);
 
@@ -507,7 +507,7 @@ fn rar_cria_abre_extrai_com_e_sem_senha() {
             comentario: None,
             dividir_mb: None,
         },
-        &|_, _, _| {},
+        &|_, _, _, _, _| {},
         &cancelar,
     )
     .unwrap();
@@ -530,7 +530,7 @@ fn rar_cria_abre_extrai_com_e_sem_senha() {
             &destino2,
             None,
             Politica::Substituir,
-            &|_, _, _| {},
+            &|_, _, _, _, _| {},
             &cancelar,
         )
         .unwrap_err(),
@@ -542,7 +542,7 @@ fn rar_cria_abre_extrai_com_e_sem_senha() {
         &destino2,
         None,
         Politica::Substituir,
-        &|_, _, _| {},
+        &|_, _, _, _, _| {},
         &cancelar,
     )
     .unwrap();
@@ -578,7 +578,7 @@ fn rar_em_volumes_abre_pelo_primeiro() {
             comentario: None,
             dividir_mb: Some(1),
         },
-        &|_, _, _| {},
+        &|_, _, _, _, _| {},
         &cancelar,
     )
     .unwrap();
@@ -599,7 +599,7 @@ fn rar_em_volumes_abre_pelo_primeiro() {
         &saida,
         None,
         Politica::Substituir,
-        &|_, _, _| {},
+        &|_, _, _, _, _| {},
         &cancelar,
     )
     .unwrap();

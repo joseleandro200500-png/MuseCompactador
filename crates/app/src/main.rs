@@ -1,4 +1,4 @@
-//! Muse Compactador 0.2.1 "Edição Leandro" — compactador de arquivos
+//! Muse Compactador 0.2.2 "Edição Leandro" — compactador de arquivos
 //! estilo WinRAR, 100% original em Rust, num único .exe.
 //!
 //! Recriação inspirada nas funções do WinRAR; nenhum código da
@@ -45,7 +45,7 @@ const VERSAO: &str = env!("CARGO_PKG_VERSION");
 #[derive(Debug)]
 enum Evento {
     Pagina(String),
-    Progresso(String, String, u64, u64),
+    Progresso(String, String, u64, u64, u64, u64),
     Concluido(Result<PosOperacao, String>),
     Arrastou(Vec<PathBuf>),
     StatusAtualizacao(String),
@@ -344,13 +344,23 @@ impl App {
         });
     }
 
-    fn mostrar_progresso(&self, item: &str, feitos: u64, total: u64) {
+    fn mostrar_progresso(
+        &self,
+        item: &str,
+        item_feitos: u64,
+        item_total: u64,
+        feitos: u64,
+        total: u64,
+    ) {
         let json = serde_json::json!({
             "ativo": true,
             "titulo": self.titulo_operacao,
             "item": item,
+            "item_feitos": item_feitos,
+            "item_total": item_total,
             "feitos": feitos,
             "total": total,
+            "pausado": core::pausado(),
         });
         let _ = self
             .pagina
@@ -367,7 +377,7 @@ impl App {
     /// por causa dela. Progresso é limitado a ~10x por segundo.
     fn operar<F>(&mut self, titulo: &str, trabalho: F)
     where
-        F: FnOnce(&(dyn Fn(&str, u64, u64) + Sync), &AtomicBool) -> Result<PosOperacao, String>
+        F: FnOnce(&(dyn Fn(&str, u64, u64, u64, u64) + Sync), &AtomicBool) -> Result<PosOperacao, String>
             + Send
             + 'static,
     {
@@ -379,8 +389,9 @@ impl App {
         self.ocupado = true;
         self.titulo_operacao = titulo.to_string();
         self.cancelar.store(false, Ordering::Relaxed);
+        core::definir_pausa(false);
         core::log(&format!("operacao iniciada: {titulo}"));
-        self.mostrar_progresso("", 0, 0);
+        self.mostrar_progresso("", 0, 0, 0, 0);
         self.atualizar_pagina();
         let proxy = self.proxy.clone();
         let cancelar = self.cancelar.clone();
@@ -389,7 +400,7 @@ impl App {
             let ultimo = Mutex::new(Instant::now() - Duration::from_millis(200));
             let proxy_progresso = proxy.clone();
             let titulo_progresso = titulo.clone();
-            let progresso = move |item: &str, feitos: u64, total: u64| {
+            let progresso = move |item: &str, item_feitos: u64, item_total: u64, feitos: u64, total: u64| {
                 if let Ok(mut ultimo) = ultimo.lock() {
                     if ultimo.elapsed() < Duration::from_millis(100) && feitos < total {
                         return;
@@ -399,6 +410,8 @@ impl App {
                 let _ = proxy_progresso.send_event(Evento::Progresso(
                     titulo_progresso.clone(),
                     item.to_string(),
+                    item_feitos,
+                    item_total,
                     feitos,
                     total,
                 ));
@@ -419,6 +432,8 @@ impl App {
 
     fn concluir(&mut self, resultado: Result<PosOperacao, String>) {
         self.ocupado = false;
+        core::definir_pausa(false);
+        self.janela.set_minimized(false);
         self.esconder_progresso();
         match resultado {
             Ok(pos) => {
@@ -497,7 +512,13 @@ impl App {
         });
         self.dados.ultima_pasta_extracao = destino.display().to_string();
         self.salvar();
-        self.operar("Extraindo…", move |progresso, cancelar| {
+        let nome_arquivo = caminho
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.operar(
+            &format!("Extraindo de {nome_arquivo}"),
+            move |progresso, cancelar| {
             let resultado = arquivo::extrair(
                 &caminho,
                 senha.as_deref(),
@@ -512,7 +533,8 @@ impl App {
                 pasta_destino: Some(resultado.destino.clone()),
                 ..Default::default()
             })
-        });
+            },
+        );
     }
 
     fn testar(&mut self, senha: Option<String>) {
@@ -523,7 +545,7 @@ impl App {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         self.pendente = Some(Pendente::Testar);
-        self.operar("Testando integridade…", move |progresso, cancelar| {
+        self.operar(&format!("Testando {nome}"), move |progresso, cancelar| {
             let resultado = arquivo::testar(&caminho, senha.as_deref(), progresso, cancelar)?;
             let aviso = if resultado.cancelado {
                 "Teste cancelado.".to_string()
@@ -748,8 +770,35 @@ impl App {
                 self.atualizar_pagina();
             }
             "cancelar" => {
+                core::definir_pausa(false);
                 self.cancelar.store(true, Ordering::Relaxed);
                 core::log("cancelamento pedido pelo usuario");
+            }
+            "pausar" => {
+                let novo = !core::pausado();
+                core::definir_pausa(novo);
+                core::log(if novo {
+                    "operacao pausada pelo usuario"
+                } else {
+                    "operacao retomada pelo usuario"
+                });
+                self.mostrar_progresso("", 0, 0, 0, 0);
+            }
+            "segundo_plano" => {
+                // Igual ao WinRAR: a janela minimiza e a operação
+                // continua; ao terminar, a janela volta sozinha.
+                self.janela.set_minimized(true);
+            }
+            "metodo" => {
+                // Método de atualização (igual ao WinRAR): vale para
+                // os arquivos que ainda vão ser resolvidos e fica
+                // como padrão das próximas extrações.
+                let politica = texto("politica");
+                if ["substituir", "renomear", "pular"].contains(&politica.as_str()) {
+                    self.dados.politica = politica.clone();
+                    self.salvar();
+                    core::log(&format!("metodo de atualizacao: {politica}"));
+                }
             }
             "associar" => {
                 match std::env::current_exe()
@@ -1168,7 +1217,7 @@ fn modo_sem_janela(modo: &str, arquivo: &Path) -> i32 {
     let resultado: Result<String, String> = (|| {
         match modo {
             "--testar" => {
-                let teste = arquivo::testar(arquivo, None, &|_, _, _| {}, &cancelar)?;
+                let teste = arquivo::testar(arquivo, None, &|_, _, _, _, _| {}, &cancelar)?;
                 if teste.erros.is_empty() {
                     Ok(format!(
                         "{nome} está íntegro ({} arquivo(s) conferidos).",
@@ -1196,7 +1245,7 @@ fn modo_sem_janela(modo: &str, arquivo: &Path) -> i32 {
                     &destino,
                     None,
                     Politica::Renomear,
-                    &|_, _, _| {},
+                    &|_, _, _, _, _| {},
                     &cancelar,
                 )?;
                 if extracao.erros.is_empty() {
@@ -1426,9 +1475,9 @@ fn executar(argumentos: Vec<String>) {
                         app.atualizar_pagina();
                     }
                 }
-                Evento::Progresso(titulo, item, feitos, total) => {
+                Evento::Progresso(titulo, item, item_feitos, item_total, feitos, total) => {
                     app.titulo_operacao = titulo;
-                    app.mostrar_progresso(&item, feitos, total);
+                    app.mostrar_progresso(&item, item_feitos, item_total, feitos, total);
                 }
                 Evento::Concluido(resultado) => {
                     app.concluir(resultado);

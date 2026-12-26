@@ -22,7 +22,7 @@ fn main() {
             comentario: Some("criado pelo Muse Compactador".to_string()),
             dividir_mb: None,
         },
-        &|_, _, _| {},
+        &|_, _, _, _, _| {},
         &cancelar,
     )
     .expect("criar");

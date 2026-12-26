@@ -37,7 +37,7 @@ fn main() {
             std::process::exit(1);
         }
     }
-    match testar(&arquivo, senha, &|_, _, _| {}, &cancelar) {
+    match testar(&arquivo, senha, &|_, _, _, _, _| {}, &cancelar) {
         Ok(teste) => println!("TESTE: {} ok, erros: {:?}", teste.ok, teste.erros),
         Err(erro) => println!("TESTE FALHOU: {erro}"),
     }
@@ -48,7 +48,7 @@ fn main() {
             &saida,
             None,
             Politica::Substituir,
-            &|_, _, _| {},
+            &|_, _, _, _, _| {},
             &cancelar,
         ) {
             Ok(r) => println!(
