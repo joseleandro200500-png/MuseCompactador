@@ -1,4 +1,4 @@
-//! Muse Compactador 0.2.2 "Edição Leandro" — compactador de arquivos
+//! Muse Compactador 0.2.3 "Edição Leandro" — compactador de arquivos
 //! estilo WinRAR, 100% original em Rust, num único .exe.
 //!
 //! Recriação inspirada nas funções do WinRAR; nenhum código da
@@ -194,6 +194,9 @@ struct App {
     fuso: i64,
     status_atualizacao: String,
     atualizacao_pronta: Option<(String, PathBuf)>,
+    /// Ação do menu de contexto para executar assim que o arquivo
+    /// abrir: ("extrair", destino) ou ("testar", destino vazio).
+    acao_apos_abrir: Option<(String, PathBuf)>,
 }
 
 impl App {
@@ -365,6 +368,13 @@ impl App {
         let _ = self
             .pagina
             .evaluate_script(&format!("window.__progresso && window.__progresso({json})"));
+        // A % também no título: aparece na barra de tarefas e no
+        // Alt+Tab, mesmo com a janela em segundo plano.
+        if total > 0 {
+            let pct = (feitos.saturating_mul(100) / total).min(100);
+            self.janela
+                .set_title(&format!("{pct}% — {}", self.titulo_operacao));
+        }
     }
 
     fn esconder_progresso(&self) {
@@ -388,6 +398,9 @@ impl App {
         }
         self.ocupado = true;
         self.titulo_operacao = titulo.to_string();
+        self.janela.set_minimized(false);
+        self.janela.set_focus();
+        self.janela.set_title(titulo);
         self.cancelar.store(false, Ordering::Relaxed);
         core::definir_pausa(false);
         core::log(&format!("operacao iniciada: {titulo}"));
@@ -460,6 +473,19 @@ impl App {
                 }
                 self.aviso = pos.aviso;
                 self.pasta_destino = pos.pasta_destino;
+                if self.info.is_some() {
+                    if let Some((acao, destino)) = self.acao_apos_abrir.take() {
+                        self.atualizar_pagina();
+                        if acao == "extrair" {
+                            let politica = Politica::de_texto(&self.dados.politica);
+                            self.extrair(destino, None, politica, None);
+                            return;
+                        } else if acao == "testar" {
+                            self.testar(None);
+                            return;
+                        }
+                    }
+                }
             }
             Err(erro) if erro == arquivo::ERRO_SENHA_NECESSARIA => {
                 self.pedir_senha = true;
@@ -1207,80 +1233,6 @@ fn instalar_panic_hook() {
     }));
 }
 
-/// Modos sem janela (menu de contexto): extrair/testar e sair.
-fn modo_sem_janela(modo: &str, arquivo: &Path) -> i32 {
-    let cancelar = AtomicBool::new(false);
-    let nome = arquivo
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let resultado: Result<String, String> = (|| {
-        match modo {
-            "--testar" => {
-                let teste = arquivo::testar(arquivo, None, &|_, _, _, _, _| {}, &cancelar)?;
-                if teste.erros.is_empty() {
-                    Ok(format!(
-                        "{nome} está íntegro ({} arquivo(s) conferidos).",
-                        teste.ok
-                    ))
-                } else {
-                    Err(format!(
-                        "Problema(s) em {nome}:\n{}",
-                        teste.erros.join("\n")
-                    ))
-                }
-            }
-            "--extrair-aqui" | "--extrair-nesta-pasta" => {
-                let destino = if modo == "--extrair-aqui" {
-                    pasta_com_nome_do_arquivo(arquivo)
-                } else {
-                    arquivo
-                        .parent()
-                        .map(|p| p.to_path_buf())
-                        .unwrap_or_else(|| PathBuf::from("."))
-                };
-                let extracao = arquivo::extrair(
-                    arquivo,
-                    None,
-                    &destino,
-                    None,
-                    Politica::Renomear,
-                    &|_, _, _, _, _| {},
-                    &cancelar,
-                )?;
-                if extracao.erros.is_empty() {
-                    Ok(resumo_extracao(&extracao))
-                } else {
-                    Err(resumo_extracao(&extracao))
-                }
-            }
-            _ => Err(format!("modo desconhecido: {modo}")),
-        }
-    })();
-    match resultado {
-        Ok(texto) => {
-            core::log(&format!("modo {modo} ok: {texto}"));
-            caixa_de_mensagem("Muse Compactador", &texto, false);
-            0
-        }
-        Err(erro) if erro == arquivo::ERRO_SENHA_NECESSARIA || erro == arquivo::ERRO_SENHA_ERRADA => {
-            caixa_de_mensagem(
-                "Muse Compactador",
-                &format!(
-                    "{nome} é protegido por senha.\n\nAbra o arquivo no Muse Compactador (duplo clique) para digitar a senha."
-                ),
-                true,
-            );
-            1
-        }
-        Err(erro) => {
-            core::log(&format!("modo {modo} FALHOU: {erro}"));
-            caixa_de_mensagem("Muse Compactador", &erro, true);
-            1
-        }
-    }
-}
-
 fn main() {
     instalar_panic_hook();
     let argumentos: Vec<String> = std::env::args().skip(1).collect();
@@ -1292,20 +1244,18 @@ fn main() {
         atualizacao::relaunch_helper();
         return;
     }
-    // Modos sem janela do menu de contexto.
+    // Menu de contexto: abre a janela e já extrai/testa com a
+    // barra de progresso na tela, igual ao WinRAR.
     if let Some(modo) = argumentos.first() {
-        if ["--extrair-aqui", "--extrair-nesta-pasta", "--testar"].contains(&modo.as_str()) {
-            match argumentos.get(1) {
-                Some(arquivo) => std::process::exit(modo_sem_janela(modo, Path::new(arquivo))),
-                None => {
-                    caixa_de_mensagem(
-                        "Muse Compactador",
-                        "Faltou o arquivo para essa operação.",
-                        true,
-                    );
-                    std::process::exit(1);
-                }
-            }
+        if ["--extrair-aqui", "--extrair-nesta-pasta", "--testar"].contains(&modo.as_str())
+            && argumentos.get(1).is_none()
+        {
+            caixa_de_mensagem(
+                "Muse Compactador",
+                "Faltou o arquivo para essa operação.",
+                true,
+            );
+            std::process::exit(1);
         }
     }
     let resultado = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1329,7 +1279,31 @@ fn executar(argumentos: Vec<String>) {
     // O que abrir na largada: --compactar itens, ou um arquivo.
     let mut itens_iniciais: Vec<PathBuf> = Vec::new();
     let mut arquivo_inicial: Option<PathBuf> = None;
-    if argumentos.first().map(|a| a.as_str()) == Some("--compactar") {
+    let mut acao_inicial: Option<(String, PathBuf)> = None;
+    if let Some(modo) = argumentos.first().map(|a| a.as_str()) {
+        if ["--extrair-aqui", "--extrair-nesta-pasta", "--testar"].contains(&modo) {
+            if let Some(arquivo) = argumentos.get(1) {
+                let caminho = PathBuf::from(arquivo);
+                acao_inicial = Some(if modo == "--testar" {
+                    ("testar".to_string(), PathBuf::new())
+                } else if modo == "--extrair-aqui" {
+                    ("extrair".to_string(), pasta_com_nome_do_arquivo(&caminho))
+                } else {
+                    (
+                        "extrair".to_string(),
+                        caminho
+                            .parent()
+                            .map(|p| p.to_path_buf())
+                            .unwrap_or_else(|| PathBuf::from(".")),
+                    )
+                });
+                arquivo_inicial = Some(caminho);
+            }
+        }
+    }
+    if arquivo_inicial.is_some() {
+        // já resolvido acima
+    } else if argumentos.first().map(|a| a.as_str()) == Some("--compactar") {
         itens_iniciais = argumentos[1..].iter().map(PathBuf::from).collect();
         core::log(&format!(
             "abertura: --compactar com {} item(ns)",
@@ -1450,6 +1424,7 @@ fn executar(argumentos: Vec<String>) {
         fuso: core::fuso_local_segundos(),
         status_atualizacao: String::new(),
         atualizacao_pronta: None,
+        acao_apos_abrir: acao_inicial,
     };
     atualizacao::cleanup_after_update();
     atualizacao::spawn_auto_checks(app.proxy.clone());
