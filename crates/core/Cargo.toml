@@ -1,6 +1,6 @@
 [package]
 name = "muse-compactador-core"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2021"
 description = "Logica do Muse Compactador: abrir, criar, extrair e testar arquivos compactados"
 license = "MIT"

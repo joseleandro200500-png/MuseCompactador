@@ -368,8 +368,11 @@ impl<'a> Contexto<'a> {
             self.contador_temp
         ));
         let resultado_copia = (|| -> Result<u64, String> {
-            let arquivo_saida = File::create(&temporario)
-                .map_err(|e| format!("criar {}: {e}", temporario.display()))?;
+            let arquivo_saida = criar_pre_alocado(
+                &temporario,
+                self.tamanhos.get(interno).copied().unwrap_or(0),
+            )
+            .map_err(|e| format!("criar {}: {e}", temporario.display()))?;
             let mut saida =
                 std::io::BufWriter::with_capacity(4 * 1024 * 1024, arquivo_saida);
             let bytes = self.copiar(interno, leitor, &mut saida)?;
@@ -1063,9 +1066,10 @@ fn extrair_zip(caminho: &Path, senha: Option<&str>, ctx: &mut Contexto) -> Resul
                             match &trabalho.temporario {
                                 Some(temporario) => Some(std::io::BufWriter::with_capacity(
                                     4 * 1024 * 1024,
-                                    File::create(temporario).map_err(|e| {
-                                        format!("criar {}: {e}", temporario.display())
-                                    })?,
+                                    criar_pre_alocado(temporario, trabalho.tamanho)
+                                        .map_err(|e| {
+                                            format!("criar {}: {e}", temporario.display())
+                                        })?,
                                 )),
                                 None => None,
                             };
@@ -1376,9 +1380,10 @@ fn extrair_rar_membros(
                             match &trabalho.temporario {
                                 Some(temporario) => Some(std::io::BufWriter::with_capacity(
                                     4 * 1024 * 1024,
-                                    File::create(temporario).map_err(|e| {
-                                        format!("criar {}: {e}", temporario.display())
-                                    })?,
+                                    criar_pre_alocado(temporario, trabalho.tamanho)
+                                        .map_err(|e| {
+                                            format!("criar {}: {e}", temporario.display())
+                                        })?,
                                 )),
                                 None => None,
                             };
@@ -2086,6 +2091,17 @@ impl Read for LeitorExtents<'_> {
 
 /// Quantas threads de extração: todos os núcleos, com teto para
 /// não transformar o disco numa bagunça de buscas.
+/// Cria o arquivo temporário já no tamanho final: o NTFS reserva
+/// o espaço de uma vez (menos fragmentação e menos trabalho de
+/// metadados durante a gravação — ajuda NVMe QLC saturado).
+fn criar_pre_alocado(caminho: &Path, tamanho: u64) -> io::Result<File> {
+    let arquivo = File::create(caminho)?;
+    if tamanho > 0 {
+        let _ = arquivo.set_len(tamanho);
+    }
+    Ok(arquivo)
+}
+
 fn threads_extracao() -> usize {
     std::thread::available_parallelism()
         .map(|n| n.get())

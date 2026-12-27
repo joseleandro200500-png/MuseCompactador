@@ -1,4 +1,4 @@
-//! Muse Compactador 0.2.3 "Edição Leandro" — compactador de arquivos
+//! Muse Compactador 0.2.4 "Edição Leandro" — compactador de arquivos
 //! estilo WinRAR, 100% original em Rust, num único .exe.
 //!
 //! Recriação inspirada nas funções do WinRAR; nenhum código da
